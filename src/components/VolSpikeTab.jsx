@@ -2,6 +2,9 @@ import React, { useMemo, useState } from 'react';
 import { analyzeVolSpike } from '../utils/ichimoku';
 import ChartWidget from './ChartWidget';
 
+const VIEW_BOARD = 'board';
+const VIEW_TABLE = 'table';
+
 // ── Helpers ───────────────────────────────────────────────────────────────────
 const fmtPrice = (v) => Math.round(v).toLocaleString('vi-VN');
 const fmtVolM  = (v) => {
@@ -51,8 +54,61 @@ function VolCell({ value, ratio }) {
     );
 }
 
-// ── Component chính ───────────────────────────────────────────────────────────
+// ── Board Card ───────────────────────────────────────────────────────────────
+function VolSpikeCard({ r, tickersData, toggles, onExpand }) {
+    const isUp = r.chgPct >= 0;
+    const chgColor = isUp ? '#00FF87' : '#FF3366';
+    const minColor = r.minRatio >= 3.0 ? '#00FF87' : r.minRatio >= 2.0 ? '#FF8C00' : '#FFD700';
+    return (
+        <div className="glass-panel" style={cardStyle}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 10 }}>
+                <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <h2 style={{ margin: 0, color: '#fff', fontSize: '1.5rem' }}>{r.ticker}</h2>
+                        <button style={expandBtnStyle} onClick={() => onExpand(r.ticker)} title="Phóng to biểu đồ">⛶</button>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginTop: 4 }}>
+                        <span style={{ color: 'var(--text-secondary)', fontSize: '1.1rem', fontFamily: 'monospace' }}>
+                            {fmtPrice(r.lastPrice)}
+                        </span>
+                        <span style={{ color: chgColor, fontSize: '0.95rem', fontWeight: 600 }}>
+                            {isUp ? '+' : ''}{r.chgPct.toFixed(2)}%
+                        </span>
+                    </div>
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>
+                    <span style={{
+                        background: minColor + '22', color: minColor,
+                        border: `1px solid ${minColor}`,
+                        borderRadius: 12, padding: '3px 10px',
+                        fontSize: '0.82rem', fontWeight: 700,
+                    }}>Ratio min {r.minRatio.toFixed(2)}x</span>
+                    <div style={{ display: 'flex', gap: 4 }}>
+                        {r.ratios.map((ratio, idx) => {
+                            const c = ratio >= 3.0 ? '#00FF87' : ratio >= 2.0 ? '#FF8C00' : '#FFD700';
+                            const labels = ['T-2','T-1','T0'];
+                            return (
+                                <span key={idx} style={{
+                                    background: c + '18', color: c,
+                                    border: `1px solid ${c}55`,
+                                    borderRadius: 6, padding: '2px 7px',
+                                    fontSize: '0.75rem', fontWeight: 600,
+                                }}>{labels[idx]} {fmtVolM(r.vol3[idx])}</span>
+                            );
+                        })}
+                    </div>
+                </div>
+            </div>
+            <div style={{ borderRadius: 8, overflow: 'hidden', marginTop: 4 }}>
+                <ChartWidget data={tickersData[r.ticker]} toggles={toggles} />
+            </div>
+        </div>
+    );
+}
+
+// ── Component chính ───────────────────────────────────────────────────────────────
 export default function VolSpikeTab({ tickersData, toggles }) {
+    const [view, setView] = useState(VIEW_BOARD);
     const [expandedTicker, setExpandedTicker] = useState(null);
     const [sortKey, setSortKey]   = useState('minRatio');
     const [sortDir, setSortDir]   = useState(-1); // -1 = desc (mặc định: ratio cao nhất lên đầu)
@@ -112,17 +168,43 @@ export default function VolSpikeTab({ tickersData, toggles }) {
                         </div>
                     </div>
                 </div>
-                <div style={badgeCountStyle}>
-                    {results.length} mã
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <div style={badgeCountStyle}>{results.length} mã</div>
+                    <div style={viewToggleStyle}>
+                        <button
+                            style={{ ...viewBtnStyle, ...(view === VIEW_BOARD ? viewBtnActiveStyle : {}) }}
+                            onClick={() => setView(VIEW_BOARD)}
+                            title="Chế độ Board"
+                        >⊞ Board</button>
+                        <button
+                            style={{ ...viewBtnStyle, ...(view === VIEW_TABLE ? viewBtnActiveStyle : {}) }}
+                            onClick={() => setView(VIEW_TABLE)}
+                            title="Chế độ Bảng"
+                        >☰ Bảng</button>
+                    </div>
                 </div>
             </div>
 
-            {/* ── Bảng ────────────────────────────────────────────────────── */}
+            {/* ── Nội dung ─────────────────────────────────────────────── */}
             {results.length === 0 ? (
                 <div style={emptyStyle}>
                     ✅ Không có mã nào thỏa điều kiện trong dữ liệu hiện tại.
                 </div>
+            ) : view === VIEW_BOARD ? (
+                /* ── Board view ── */
+                <div style={gridStyle}>
+                    {results.map(r => (
+                        <VolSpikeCard
+                            key={r.ticker}
+                            r={r}
+                            tickersData={tickersData}
+                            toggles={toggles}
+                            onExpand={setExpandedTicker}
+                        />
+                    ))}
+                </div>
             ) : (
+                /* ── Table view ── */
                 <div style={tableWrapper}>
                     <table style={tableStyle}>
                         <thead>
@@ -239,11 +321,82 @@ export default function VolSpikeTab({ tickersData, toggles }) {
                     </table>
                 </div>
             )}
+
+            {/* ── Modal phóng to (Board mode) ──────────────────────────── */}
+            {expandedTicker && view === VIEW_BOARD && (
+                <div style={modalOverlayStyle} onClick={() => setExpandedTicker(null)}>
+                    <div style={modalContentStyle} onClick={e => e.stopPropagation()}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, color: '#fff' }}>
+                            <h2 style={{ margin: 0 }}>{expandedTicker} – Biểu đồ chi tiết</h2>
+                            <button style={{ background: 'transparent', border: 'none', color: '#fff', fontSize: '1.5rem', cursor: 'pointer' }} onClick={() => setExpandedTicker(null)}>✕</button>
+                        </div>
+                        <ChartWidget data={tickersData[expandedTicker]} height={500} toggles={toggles} />
+                    </div>
+                </div>
+            )}
         </div>
     );
 }
 
 // ── Styles ────────────────────────────────────────────────────────────────────
+const gridStyle = {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(auto-fill, minmax(350px, 1fr))',
+    gap: '25px',
+};
+
+const cardStyle = {
+    padding: '20px',
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '10px',
+    transition: 'all 0.3s ease',
+};
+
+const viewToggleStyle = {
+    display: 'flex',
+    border: '1px solid var(--border-color)',
+    borderRadius: 8,
+    overflow: 'hidden',
+};
+
+const viewBtnStyle = {
+    background: 'transparent',
+    border: 'none',
+    color: 'var(--text-secondary)',
+    padding: '5px 14px',
+    cursor: 'pointer',
+    fontSize: '0.82rem',
+    fontWeight: 600,
+    transition: 'all .2s',
+};
+
+const viewBtnActiveStyle = {
+    background: 'rgba(0,255,135,0.12)',
+    color: '#00FF87',
+};
+
+const modalOverlayStyle = {
+    position: 'fixed',
+    top: 0, left: 0, right: 0, bottom: 0,
+    backgroundColor: 'rgba(0,0,0,0.8)',
+    zIndex: 1000,
+    display: 'flex',
+    justifyContent: 'center',
+    alignItems: 'center',
+    backdropFilter: 'blur(5px)',
+};
+
+const modalContentStyle = {
+    background: 'var(--bg-card)',
+    border: '1px solid var(--border-color)',
+    borderRadius: '12px',
+    width: '90%',
+    maxWidth: '1000px',
+    padding: '20px',
+    boxShadow: '0 10px 30px rgba(0,0,0,0.5)',
+};
+
 const bannerStyle = {
     display: 'flex',
     justifyContent: 'space-between',

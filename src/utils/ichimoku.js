@@ -50,8 +50,8 @@ export function calculateKijunSen(data, period = 129) {
  */
 export function calculateFullIchimoku(data) {
     const tenkanPeriod = 9;
-    const kijunPeriod = 26;
-    const senkouBPeriod = 52;
+    const kijunPeriod = 17;
+    const senkouBPeriod = 26;
     const displacement = 26;
 
     function highLow(start, end) {
@@ -88,7 +88,7 @@ export function calculateFullIchimoku(data) {
         }
     }
 
-    // Senkou Span A & B: dịch về phía trước 26 phiên
+    // Senkou Span A & B: dịch về phía trước 26 phiên (bao gồm cả các phiên tương lai)
     const senkouAFinal = [];
     const senkouBFinal = [];
     for (let i = 0; i < data.length; i++) {
@@ -96,11 +96,47 @@ export function calculateFullIchimoku(data) {
         const kVal = kijun[i].value;
         const saVal = (tVal !== null && kVal !== null) ? (tVal + kVal) / 2 : null;
         
-        // Dịch 26 phiên về phía trước: lấy time từ data[i + displacement] nếu có
+        let futureTime;
         if (i + displacement < data.length) {
-            const futureTime = data[i + displacement].time;
+            futureTime = data[i + displacement].time;
+        } else {
+            const diff = i + displacement - (data.length - 1);
+            const lastItem = data[data.length - 1];
+            if (typeof lastItem.time === 'number') {
+                // Intraday (5M) hoặc dữ liệu timestamp dạng số
+                let interval = 300; // mặc định 5 phút
+                if (data.length >= 2) {
+                    const firstTime = data[0].time;
+                    const secondTime = data[1].time;
+                    if (typeof firstTime === 'number' && typeof secondTime === 'number') {
+                        interval = secondTime - firstTime;
+                    }
+                }
+                futureTime = lastItem.time + diff * interval;
+            } else if (typeof lastItem.time === 'string') {
+                // Hàng ngày (Daily): chuỗi dạng YYYY-MM-DD
+                const lastDate = new Date(lastItem.time);
+                const nextDate = new Date(lastDate.getTime());
+                let addedDays = 0;
+                while (addedDays < diff) {
+                    nextDate.setDate(nextDate.getDate() + 1);
+                    const day = nextDate.getDay();
+                    if (day !== 0 && day !== 6) { // bỏ qua thứ bảy, chủ nhật
+                        addedDays++;
+                    }
+                }
+                const yyyy = nextDate.getFullYear();
+                const mm = String(nextDate.getMonth() + 1).padStart(2, '0');
+                const dd = String(nextDate.getDate()).padStart(2, '0');
+                futureTime = `${yyyy}-${mm}-${dd}`;
+            }
+        }
+
+        if (futureTime !== undefined) {
             if (saVal !== null) senkouAFinal.push({ time: futureTime, value: saVal });
-            if (senkouB[i] !== null) senkouBFinal.push({ time: futureTime, value: senkouB[i] });
+            if (senkouB[i] !== null && senkouB[i] !== undefined) {
+                senkouBFinal.push({ time: futureTime, value: senkouB[i] });
+            }
         }
     }
 
@@ -118,13 +154,12 @@ export function calculateFullIchimoku(data) {
  * Điều kiện:
  * 1. Giá hiện tại nằm trên đường Kijun-sen 129.
  * 2. Khoảng cách từ giá hiện tại tới đường 129 không quá 15%.
- * 3. Xét 40 phiên gần nhất, Kijun-sen 129 phải đang đi ngang và hướng lên (hoặc trước đó hướng lên rồi đang đi ngang).
- *    (Tức là không có phiên nào trong 40 phiên này mà giá trị Kijun 129 bị sụt giảm).
  */
 export function analyzeBuySignal(data) {
     const kijun129Data = calculateKijunSen(data, 129);
     
-    if (data.length < 129 + 40) return { signal: 'WAIT', reason: 'Không đủ dữ liệu lịch sử.' };
+    // Cần tối thiểu 129 + 40 = 169 phiên để tính Kijun 129 và quét 40 phiên gần nhất
+    if (data.length < 129 + 40) return { signal: 'WAIT', reason: 'Không đủ dữ liệu lịch sử để quét Kijun 129 trong 40 phiên.' };
     
     const lastPrice = data[data.length - 1].close;
     const lastKijunItem = kijun129Data[kijun129Data.length - 1];
@@ -146,34 +181,20 @@ export function analyzeBuySignal(data) {
         return { ...result, signal: 'WAIT', reason: 'Giá đã tăng quá xa đường Kijun 129.' };
     }
     
-    // Điều kiện 3: Xu hướng Kijun 129 trong 40 phiên gần nhất
-    const trendLookback = 40;
-    const kijunHistory = kijun129Data.slice(-trendLookback);
-    
-    let isMonotonic = true; // Không bao giờ giảm
-    let hasGoneUp = false;  // Có nhịp báo tăng không
-    
-    for (let i = 1; i < kijunHistory.length; i++) {
-        const diff = kijunHistory[i].value - kijunHistory[i - 1].value;
-        if (diff < 0) {
-            isMonotonic = false;
-            break;
+    // Điều kiện 3: Đường Kijun 129 trong 40 phiên gần nhất chỉ đi ngang hoặc đi lên (không giảm)
+    const startIndex = kijun129Data.length - 40;
+    for (let i = startIndex; i < kijun129Data.length; i++) {
+        if (i > 0) {
+            const prevVal = kijun129Data[i - 1].value;
+            const currVal = kijun129Data[i].value;
+            if (prevVal !== null && currVal !== null && currVal < prevVal) {
+                return { ...result, signal: 'WAIT', reason: 'Đường Kijun 129 có xu hướng đi xuống trong 40 phiên gần nhất.' };
+            }
         }
-        if (diff > 0) {
-            hasGoneUp = true;
-        }
-    }
-    
-    if (!isMonotonic) {
-        return { ...result, signal: 'SELL', reason: 'Kijun 129 đang có dấu hiệu cắm đầu đi xuống trong 40 phiên qua.' };
-    }
-    
-    if (!hasGoneUp) {
-        return { ...result, signal: 'WATCHLIST', reason: 'Đường Kijun 129 đi ngang thuần túy trong 40 phiên. Đợi Breakout.' };
     }
     
     // Nếu pass tất cả
-    return { ...result, signal: 'BUY', reason: 'Giá nằm sát vùng an toàn, Kijun 129 đang đi ngang / hướng lên.' };
+    return { ...result, signal: 'BUY', reason: 'Giá nằm sát vùng an toàn (Kijun 129).' };
 }
 
 /**
