@@ -1,9 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import SignalCard from './SignalCard';
 import ChartWidget from './ChartWidget';
-import RsiVolTab from './RsiVolTab';
 import VolSpikeTab from './VolSpikeTab';
-import VolDropTab from './VolDropTab';
 import AgentTab from './AgentTab';
 import IchimokuIntraday5MTab from './IchimokuIntraday5MTab';
 import { fetchAllStocks } from '../data/mockData';
@@ -131,7 +129,7 @@ export default function Dashboard() {
 
             {/* ── Main tab switcher ───────────────────────────────────── */}
             <div style={styles.mainTabBar}>
-                {[['ichimoku5m', '⏱️ Ichimoku 5M'], ['ichimoku', '⛩️ Ichimoku 129'], ['rsivol', '🔍 RSI + Vol'], ['volspike', '📊 Vol Spike'], ['voldrop', '📉 KL Giảm'], ['agent', '🤖 AI Agent']].map(([key, label]) => (
+                {[['ichimoku5m', '⏱️ Ichimoku 5M'], ['ichimoku', '⛩️ Ichimoku 129'], ['volspike', '📊 Vol Spike'], ['agent', '🤖 AI Agent']].map(([key, label]) => (
                     <button
                         key={key}
                         id={`main-tab-${key}`}
@@ -192,16 +190,8 @@ export default function Dashboard() {
                 </>
             )}
 
-            {mainTab === 'rsivol' && (
-                <RsiVolTab tickersData={tickersData} toggles={toggles} />
-            )}
-
             {mainTab === 'volspike' && (
                 <VolSpikeTab tickersData={tickersData} toggles={toggles} />
-            )}
-
-            {mainTab === 'voldrop' && (
-                <VolDropTab tickersData={tickersData} toggles={toggles} />
             )}
 
             {mainTab === 'agent' && (
