@@ -1,9 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import { analyzeVolSpike } from '../utils/ichimoku';
 import ChartWidget from './ChartWidget';
+import LazyChart from './LazyChart';
 
 const VIEW_BOARD = 'board';
 const VIEW_TABLE = 'table';
+const SPIKE_THRESHOLD = 3; // KL phiên hiện tại / MA20
+const MIN_VOLUME = 500_000; // KL phiên hiện tại tối thiểu (cổ phiếu)
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 const fmtPrice = (v) => Math.round(v).toLocaleString('vi-VN');
@@ -58,7 +61,7 @@ function VolCell({ value, ratio }) {
 function VolSpikeCard({ r, tickersData, toggles, onExpand }) {
     const isUp = r.chgPct >= 0;
     const chgColor = isUp ? '#00FF87' : '#FF3366';
-    const minColor = r.minRatio >= 3.0 ? '#00FF87' : r.minRatio >= 2.0 ? '#FF8C00' : '#FFD700';
+    const ratioColor = r.ratio >= 3.0 ? '#00FF87' : r.ratio >= 2.0 ? '#FF8C00' : '#FFD700';
     return (
         <div className="glass-panel" style={cardStyle}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 10 }}>
@@ -78,29 +81,18 @@ function VolSpikeCard({ r, tickersData, toggles, onExpand }) {
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 6 }}>
                     <span style={{
-                        background: minColor + '22', color: minColor,
-                        border: `1px solid ${minColor}`,
+                        background: ratioColor + '22', color: ratioColor,
+                        border: `1px solid ${ratioColor}`,
                         borderRadius: 12, padding: '3px 10px',
                         fontSize: '0.82rem', fontWeight: 700,
-                    }}>Ratio min {r.minRatio.toFixed(2)}x</span>
-                    <div style={{ display: 'flex', gap: 4 }}>
-                        {r.ratios.map((ratio, idx) => {
-                            const c = ratio >= 3.0 ? '#00FF87' : ratio >= 2.0 ? '#FF8C00' : '#FFD700';
-                            const labels = ['T-2','T-1','T0'];
-                            return (
-                                <span key={idx} style={{
-                                    background: c + '18', color: c,
-                                    border: `1px solid ${c}55`,
-                                    borderRadius: 6, padding: '2px 7px',
-                                    fontSize: '0.75rem', fontWeight: 600,
-                                }}>{labels[idx]} {fmtVolM(r.vol3[idx])}</span>
-                            );
-                        })}
-                    </div>
+                    }}>{r.ratio.toFixed(2)}x MA20</span>
+                    <span style={{ color: 'var(--text-secondary)', fontSize: '0.75rem' }}>
+                        KL {fmtVolM(r.volume)} / MA20 {fmtVolM(r.ma20)}
+                    </span>
                 </div>
             </div>
             <div style={{ borderRadius: 8, overflow: 'hidden', marginTop: 4 }}>
-                <ChartWidget data={tickersData[r.ticker]} toggles={toggles} />
+                <LazyChart data={tickersData[r.ticker]} toggles={toggles} />
             </div>
         </div>
     );
@@ -110,16 +102,21 @@ function VolSpikeCard({ r, tickersData, toggles, onExpand }) {
 export default function VolSpikeTab({ tickersData, toggles }) {
     const [view, setView] = useState(VIEW_BOARD);
     const [expandedTicker, setExpandedTicker] = useState(null);
-    const [sortKey, setSortKey]   = useState('minRatio');
+    const [sortKey, setSortKey]   = useState('ratio');
     const [sortDir, setSortDir]   = useState(-1); // -1 = desc (mặc định: ratio cao nhất lên đầu)
 
     // ── Tính toán danh sách ──────────────────────────────────────────────────
     const results = useMemo(() => {
         const out = [];
+        // Bỏ mã không có giao dịch ở phiên hiện tại: nến cuối của chúng thuộc một ngày cũ
+        const currentDate = Object.values(tickersData).reduce((max, d) => {
+            const t = d?.[d.length - 1]?.time ?? '';
+            return t > max ? t : max;
+        }, '');
         for (const [ticker, data] of Object.entries(tickersData)) {
-            if (!data || data.length < 23) continue;
-            const res = analyzeVolSpike(data, 1.5);
-            if (!res.qualifies) continue;
+            if (!data) continue;
+            const res = analyzeVolSpike(data, SPIKE_THRESHOLD, MIN_VOLUME);
+            if (!res.qualifies || res.lastDate !== currentDate) continue;
             out.push({ ticker, ...res });
         }
         return out.sort((a, b) => {
@@ -161,10 +158,10 @@ export default function VolSpikeTab({ tickersData, toggles }) {
                     <span style={{ fontSize: '1.4rem' }}>📊</span>
                     <div>
                         <div style={{ color: '#fff', fontWeight: 700, fontSize: '1rem' }}>
-                            KL 3 phiên liên tiếp &nbsp;≥&nbsp; 1.5× MA20
+                            KL phiên hiện tại &nbsp;≥&nbsp; {SPIKE_THRESHOLD}× MA20 &nbsp;và&nbsp; &gt; {MIN_VOLUME / 1000}K
                         </div>
                         <div style={{ color: 'var(--text-secondary)', fontSize: '0.82rem', marginTop: 2 }}>
-                            Lọc mã có dòng tiền đổ vào liên tục — MA20 tính từ 20 phiên trước 3 phiên gần nhất
+                            Lọc mã có phiên tăng vọt khối lượng — MA20 tính từ 20 phiên trước phiên hiện tại
                         </div>
                     </div>
                 </div>
@@ -212,11 +209,9 @@ export default function VolSpikeTab({ tickersData, toggles }) {
                                 <Th col="ticker"   label="Mã"        title="Mã chứng khoán" />
                                 <Th col="lastPrice" label="Giá"      title="Giá đóng cửa phiên gần nhất" />
                                 <Th col="chgPct"   label="Thay đổi"  title="% thay đổi so với phiên trước" />
-                                <Th col="vol3[0]"  label="KL T-2"    title="Khối lượng phiên cách 2 ngày" />
-                                <Th col="vol3[1]"  label="KL T-1"    title="Khối lượng phiên hôm qua" />
-                                <Th col="vol3[2]"  label="KL T0"     title="Khối lượng phiên gần nhất" />
+                                <Th col="volume"   label="KL"        title="Khối lượng phiên hiện tại" />
                                 <Th col="ma20"     label="MA20 KL"   title="Trung bình KL 20 phiên trước" />
-                                <Th col="minRatio" label="Tỷ lệ min" title="Tỷ lệ thấp nhất trong 3 phiên (KL/MA20)" />
+                                <Th col="ratio"    label="KL/MA20"   title="Khối lượng phiên hiện tại / MA20" />
                                 <Th col="lastDate" label="Ngày"      title="Ngày phiên gần nhất" />
                                 <th style={thStyle} />
                             </tr>
@@ -253,19 +248,9 @@ export default function VolSpikeTab({ tickersData, toggles }) {
                                                 {isUp ? '+' : ''}{r.chgPct.toFixed(2)}%
                                             </td>
 
-                                            {/* KL T-2 */}
+                                            {/* KL */}
                                             <td style={tdStyle}>
-                                                <VolCell value={r.vol3[0]} ratio={r.ratios[0]} />
-                                            </td>
-
-                                            {/* KL T-1 */}
-                                            <td style={tdStyle}>
-                                                <VolCell value={r.vol3[1]} ratio={r.ratios[1]} />
-                                            </td>
-
-                                            {/* KL T0 */}
-                                            <td style={tdStyle}>
-                                                <VolCell value={r.vol3[2]} ratio={r.ratios[2]} />
+                                                <VolCell value={r.volume} ratio={r.ratio} />
                                             </td>
 
                                             {/* MA20 KL */}
@@ -273,9 +258,9 @@ export default function VolSpikeTab({ tickersData, toggles }) {
                                                 {fmtVolM(r.ma20)}
                                             </td>
 
-                                            {/* Tỷ lệ min */}
+                                            {/* KL/MA20 */}
                                             <td style={tdStyle}>
-                                                <RatioBadge value={r.minRatio} />
+                                                <RatioBadge value={r.ratio} />
                                             </td>
 
                                             {/* Ngày */}
@@ -298,7 +283,7 @@ export default function VolSpikeTab({ tickersData, toggles }) {
                                         {/* ── Inline chart ─────────────────── */}
                                         {isExpanded && (
                                             <tr>
-                                                <td colSpan={10} style={{ padding: '0 12px 16px', background: 'rgba(0,255,135,0.03)' }}>
+                                                <td colSpan={8} style={{ padding: '0 12px 16px', background: 'rgba(0,255,135,0.03)' }}>
                                                     <div style={{
                                                         borderRadius: 10,
                                                         overflow: 'hidden',

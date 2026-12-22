@@ -198,87 +198,32 @@ export function analyzeBuySignal(data) {
 }
 
 /**
- * Tính RSI theo phương pháp Wilder (EMA smoothing).
- * @param {number[]} closes - Mảng giá đóng cửa
- * @param {number} period   - Chu kỳ (mặc định 14)
- * @returns {number|null}   - Giá trị RSI cuối cùng hoặc null nếu không đủ dữ liệu
- */
-export function calculateRSI(closes, period = 14) {
-    if (closes.length < period + 1) return null;
-
-    const changes = [];
-    for (let i = 1; i < closes.length; i++) {
-        changes.push(closes[i] - closes[i - 1]);
-    }
-
-    let avgGain = 0, avgLoss = 0;
-    for (let i = 0; i < period; i++) {
-        if (changes[i] > 0) avgGain += changes[i];
-        else avgLoss += Math.abs(changes[i]);
-    }
-    avgGain /= period;
-    avgLoss /= period;
-
-    for (let i = period; i < changes.length; i++) {
-        const gain = changes[i] > 0 ? changes[i] : 0;
-        const loss = changes[i] < 0 ? Math.abs(changes[i]) : 0;
-        avgGain = (avgGain * (period - 1) + gain) / period;
-        avgLoss = (avgLoss * (period - 1) + loss) / period;
-    }
-
-    if (avgLoss === 0) return 100;
-    return 100 - (100 / (1 + avgGain / avgLoss));
-}
-
-
-/**
- * Phân tích Vol Spike: kiểm tra 3 phiên gần nhất có KL >= 1.5x MA20 hay không.
- *
- * Convention MA20 nhất quán với toàn project:
- *   MA20 = trung bình volume của 20 phiên TRƯỚC 3 phiên đang xét
- *   (index n-23 đến n-4, không gồm 3 phiên cuối)
+ * Phân tích Vol Spike: phiên hiện tại (nến cuối) có KL >= threshold x MA20 và KL > minVolume hay không.
+ * MA20 = trung bình volume của 20 phiên ngay TRƯỚC phiên hiện tại, khớp đường MA20 trên biểu đồ.
  *
  * @param {Array}  data      - Mảng [{time, open, high, low, close, volume}, ...]
- * @param {number} threshold - Ngưỡng tỷ lệ (mặc định 1.5)
- * @returns {{ qualifies, ma20, vol3, ratios, minRatio, lastPrice, chgPct, lastDate }}
+ * @param {number} threshold - Ngưỡng tỷ lệ KL/MA20
+ * @param {number} minVolume - KL phiên hiện tại phải lớn hơn mức này (cổ phiếu)
+ * @returns {{ qualifies, ma20, volume, ratio, lastPrice, chgPct, lastDate }}
  */
-export function analyzeVolSpike(data, threshold = 1.5) {
-    const n = data.length;
+export function analyzeVolSpike(data, threshold = 3, minVolume = 500_000) {
+    if (data.length < 21) return { qualifies: false };
 
-    // Cần ít nhất 23 phiên: 20 phiên tính MA + 3 phiên kiểm tra
-    if (n < 23) return { qualifies: false };
-
-    // 20 phiên tính MA20: data[n-23] → data[n-4]
-    let maSum = 0;
-    for (let i = n - 23; i <= n - 4; i++) {
-        maSum += data[i].volume;
-    }
-    const ma20 = maSum / 20;
-
+    const last = data[data.length - 1];
+    const prev = data[data.length - 2];
+    const ma20 = data.slice(-21, -1).reduce((sum, d) => sum + d.volume, 0) / 20;
     if (ma20 === 0) return { qualifies: false };
 
-    // 3 phiên gần nhất
-    const vol3 = [
-        data[n - 3].volume,
-        data[n - 2].volume,
-        data[n - 1].volume,
-    ];
-    const ratios = vol3.map(v => v / ma20);
-    const minRatio = Math.min(...ratios);
+    const ratio = last.volume / ma20;
+    if (ratio < threshold || last.volume <= minVolume) return { qualifies: false };
 
-    if (ratios.some(r => r < threshold)) return { qualifies: false };
-
-    // Thông tin giá phiên cuối
-    const last = data[n - 1];
-    const prev = data[n - 2];
     const chgPct = prev.close !== 0 ? ((last.close - prev.close) / prev.close) * 100 : 0;
 
     return {
         qualifies: true,
         ma20,
-        vol3,
-        ratios,
-        minRatio,
+        volume: last.volume,
+        ratio,
         lastPrice: last.close,
         chgPct,
         lastDate: last.time,
