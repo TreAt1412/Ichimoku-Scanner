@@ -2,7 +2,6 @@ import React, { useState, useMemo, useEffect } from 'react';
 import SignalCard from './SignalCard';
 import ChartWidget from './ChartWidget';
 import VolSpikeTab from './VolSpikeTab';
-import AgentTab from './AgentTab';
 import IchimokuIntraday5MTab from './IchimokuIntraday5MTab';
 import { fetchAllStocks } from '../data/mockData';
 import { analyzeBuySignal } from '../utils/ichimoku';
@@ -129,7 +128,7 @@ export default function Dashboard() {
 
             {/* ── Main tab switcher ───────────────────────────────────── */}
             <div style={styles.mainTabBar}>
-                {[['ichimoku5m', '⏱️ Ichimoku 5M'], ['ichimoku', '⛩️ Ichimoku 129'], ['volspike', '📊 Vol Spike'], ['agent', '🤖 AI Agent']].map(([key, label]) => (
+                {[['ichimoku5m', '⏱️ Ichimoku 5M'], ['ichimoku', '⛩️ Ichimoku 129'], ['volspike', '📊 Vol Spike']].map(([key, label]) => (
                     <button
                         key={key}
                         id={`main-tab-${key}`}
@@ -192,10 +191,6 @@ export default function Dashboard() {
 
             {mainTab === 'volspike' && (
                 <VolSpikeTab tickersData={tickersData} toggles={toggles} />
-            )}
-
-            {mainTab === 'agent' && (
-                <AgentTab tickersData={tickersData} />
             )}
 
             {expandedTicker && (
