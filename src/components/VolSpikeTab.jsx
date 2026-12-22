@@ -6,6 +6,7 @@ import LazyChart from './LazyChart';
 const VIEW_BOARD = 'board';
 const VIEW_TABLE = 'table';
 const SPIKE_THRESHOLD = 3; // KL phiên hiện tại / MA20
+const MIN_VOLUME = 500_000; // KL phiên hiện tại tối thiểu (cổ phiếu)
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 const fmtPrice = (v) => Math.round(v).toLocaleString('vi-VN');
@@ -114,7 +115,7 @@ export default function VolSpikeTab({ tickersData, toggles }) {
         }, '');
         for (const [ticker, data] of Object.entries(tickersData)) {
             if (!data) continue;
-            const res = analyzeVolSpike(data, SPIKE_THRESHOLD);
+            const res = analyzeVolSpike(data, SPIKE_THRESHOLD, MIN_VOLUME);
             if (!res.qualifies || res.lastDate !== currentDate) continue;
             out.push({ ticker, ...res });
         }
@@ -157,7 +158,7 @@ export default function VolSpikeTab({ tickersData, toggles }) {
                     <span style={{ fontSize: '1.4rem' }}>📊</span>
                     <div>
                         <div style={{ color: '#fff', fontWeight: 700, fontSize: '1rem' }}>
-                            KL phiên hiện tại &nbsp;≥&nbsp; {SPIKE_THRESHOLD}× MA20
+                            KL phiên hiện tại &nbsp;≥&nbsp; {SPIKE_THRESHOLD}× MA20 &nbsp;và&nbsp; &gt; {MIN_VOLUME / 1000}K
                         </div>
                         <div style={{ color: 'var(--text-secondary)', fontSize: '0.82rem', marginTop: 2 }}>
                             Lọc mã có phiên tăng vọt khối lượng — MA20 tính từ 20 phiên trước phiên hiện tại

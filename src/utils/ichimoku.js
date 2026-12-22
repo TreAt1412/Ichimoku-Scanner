@@ -198,14 +198,15 @@ export function analyzeBuySignal(data) {
 }
 
 /**
- * Phân tích Vol Spike: phiên hiện tại (nến cuối) có KL >= threshold x MA20 hay không.
+ * Phân tích Vol Spike: phiên hiện tại (nến cuối) có KL >= threshold x MA20 và KL > minVolume hay không.
  * MA20 = trung bình volume của 20 phiên ngay TRƯỚC phiên hiện tại, khớp đường MA20 trên biểu đồ.
  *
  * @param {Array}  data      - Mảng [{time, open, high, low, close, volume}, ...]
  * @param {number} threshold - Ngưỡng tỷ lệ KL/MA20
+ * @param {number} minVolume - KL phiên hiện tại phải lớn hơn mức này (cổ phiếu)
  * @returns {{ qualifies, ma20, volume, ratio, lastPrice, chgPct, lastDate }}
  */
-export function analyzeVolSpike(data, threshold = 3) {
+export function analyzeVolSpike(data, threshold = 3, minVolume = 500_000) {
     if (data.length < 21) return { qualifies: false };
 
     const last = data[data.length - 1];
@@ -214,7 +215,7 @@ export function analyzeVolSpike(data, threshold = 3) {
     if (ma20 === 0) return { qualifies: false };
 
     const ratio = last.volume / ma20;
-    if (ratio < threshold) return { qualifies: false };
+    if (ratio < threshold || last.volume <= minVolume) return { qualifies: false };
 
     const chgPct = prev.close !== 0 ? ((last.close - prev.close) / prev.close) * 100 : 0;
 
