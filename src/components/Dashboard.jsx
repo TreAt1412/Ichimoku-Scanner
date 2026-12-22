@@ -8,6 +8,7 @@ import AgentTab from './AgentTab';
 import IchimokuIntraday5MTab from './IchimokuIntraday5MTab';
 import { fetchAllStocks } from '../data/mockData';
 import { analyzeBuySignal } from '../utils/ichimoku';
+import { readStockCache, writeStockCache } from '../utils/stockCache';
 
 export default function Dashboard() {
     const [mainTab, setMainTab] = useState('ichimoku5m'); // mặc định: tab Ichimoku 5 phút
@@ -23,35 +24,22 @@ export default function Dashboard() {
     });
 
     useEffect(() => {
-        const loadData = (showLoading = true) => {
-            const cachedData = localStorage.getItem('ichimoku_data');
-            const cachedTime = localStorage.getItem('ichimoku_data_time');
-            const now = Date.now();
-            
+        const loadData = async (showLoading = true) => {
             // Nếu có cache và chưa quá 1 tiếng (3600000ms), dùng luôn, không fetch lại
-            if (cachedData && cachedTime && (now - parseInt(cachedTime) < 3600000)) {
-                setTickersData(JSON.parse(cachedData));
+            const cachedData = await readStockCache(3600000);
+            if (cachedData) {
+                setTickersData(cachedData);
                 if (showLoading) setLoading(false);
                 return; // Nhờ return nên sẽ KHÔNG gọi API nữa
             }
 
             if (showLoading) setLoading(true);
-            fetchAllStocks((done, total) => {
+            const data = await fetchAllStocks((done, total) => {
                 if (showLoading) setProgress({ done, total });
-            }).then((data) => {
-                setTickersData(data);
-                
-                // Lưu vào cache
-                try {
-                    localStorage.setItem('ichimoku_data', JSON.stringify(data));
-                    localStorage.setItem('ichimoku_data_time', Date.now().toString());
-                } catch (e) {
-                    // Xử lý trường hợp QuotaExceededError nếu data quá lớn
-                    console.warn("Storage is full, couldn't cache data.", e);
-                }
-
-                if (showLoading) setLoading(false);
             });
+            setTickersData(data);
+            await writeStockCache(data);
+            if (showLoading) setLoading(false);
         };
 
         // Lần đầu tải: sẽ lấy từ mạc định (Load từ cache hoặc API)
